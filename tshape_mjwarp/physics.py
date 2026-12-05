@@ -9,7 +9,7 @@ from .kernels import reduce_contacts
 
 
 def oracle(config):
-    return TShapePhysics(config.frame_skip, config.resolved_model_path, config.num_agents, task="medium")
+    return TShapePhysics(config.frame_skip, config.resolved_model_path, config.num_agents, task=config.task)
 
 
 class ReferencePhysics:

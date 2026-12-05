@@ -43,7 +43,7 @@ def validate(config, simulation, steps=5, tolerance=.02):
         passed = (batched_stable and reference_stable
                   and bool(np.isfinite([feature_error, state_error, *errors]).all())
                   and feature_error < 1e-4 and state_error < 1e-4 and trajectory_error <= tolerance)
-        return dict(backend=simulation.backend, device=simulation.device, passed=passed,
+        return dict(task=config.task_id, backend=simulation.backend, device=simulation.device, passed=passed,
                     batched_stable=batched_stable, reference_stable=reference_stable,
                     initial_observation_max_abs_error=feature_error, initial_state_max_abs_error=state_error,
                     trajectory_max_abs_qpos_error=trajectory_error, tolerance=tolerance,

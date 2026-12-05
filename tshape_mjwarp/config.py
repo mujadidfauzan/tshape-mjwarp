@@ -36,8 +36,8 @@ class SimulationConfig:
 
 def environment_config(path=None, **overrides):
     cfg = load_environment(path or ROOT/"configs/environment.yaml", **overrides)
-    if cfg.task != "medium":
-        raise ValueError("initial MJWarp implementation supports the Medium doorway task only")
+    if cfg.task not in ("medium", "hard"):
+        raise ValueError("MJWarp supports the Medium and Hard doorway tasks")
     return cfg
 
 

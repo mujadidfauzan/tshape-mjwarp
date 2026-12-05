@@ -2,7 +2,7 @@
 
 Vectors use world-aligned XY axes. This is NOT a limited-range local sensor model.
 Other agents appear in ascending agent index, excluding the observer.
-Medium appends five doorway features without changing existing Easy dimensions.
+Each doorway appends five features; Medium dimensions remain unchanged.
 """
 
 import numpy as np
@@ -10,7 +10,7 @@ import numpy as np
 def feature_sizes(num_agents, doorway=False):
     # Actor: 22 own/object/goal features plus four for each other agent.
     # Critic: 17 object/goal/arena features plus four for every agent.
-    extra = 5 if doorway else 0
+    extra = 5 * int(doorway)
     return 18 + 4 * num_agents + extra, 17 + 4 * num_agents + extra
 
 

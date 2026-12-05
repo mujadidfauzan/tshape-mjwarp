@@ -1,4 +1,4 @@
-"""Easy/Medium task settings with configurable agent counts and seeded spawns."""
+"""Task settings with configurable agent counts and seeded spawns."""
 
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields, replace
@@ -47,8 +47,8 @@ class EnvironmentConfig:
     object_yaw_range: tuple = (-np.pi, np.pi)
 
     def __post_init__(self):
-        if self.task not in ("easy", "medium"):
-            raise ValueError("task must be easy or medium")
+        if self.task not in ("easy", "medium", "hard"):
+            raise ValueError("task must be easy, medium or hard")
         if isinstance(self.num_agents, bool) or not isinstance(self.num_agents, int) or not 1 <= self.num_agents <= 16:
             raise ValueError("num_agents must be an integer from 1 to 16")
         for name in ("randomize_agents", "randomize_object_position", "randomize_object_orientation"):
@@ -99,7 +99,7 @@ class EnvironmentConfig:
 
     @property
     def task_id(self):
-        return "medium_v1" if self.task == "medium" else "easy_v2"
+        return {"easy": "easy_v2", "medium": "medium_v1", "hard": "hard_v1"}[self.task]
 
     @property
     def resolved_model_path(self):

@@ -12,7 +12,7 @@ import torch
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "validate", "benchmark", "train", "evaluate"):
+    for name in ("check", "validate", "benchmark", "train", "evaluate", "preview"):
         p = commands.add_parser(name)
         p.add_argument("--config", type=Path)
         p.add_argument("--env-config", type=Path)
@@ -23,9 +23,11 @@ def main():
         p.add_argument("--json", type=Path)
         p.add_argument("--nconmax", type=int)
         p.add_argument("--njmax", type=int)
-        if name in ("train", "benchmark", "validate"):
+        if name in ("train", "benchmark", "validate", "preview"):
             for flag in ("randomize-agents", "randomize-object-position", "randomize-object-orientation"):
                 p.add_argument("--"+flag, action=argparse.BooleanOptionalAction, default=None)
+        if name == "preview":
+            p.add_argument("--seed", type=int, default=42)
         if name == "train":
             p.add_argument("--run-dir", type=Path, required=True)
             p.add_argument("--total-steps", type=int)
@@ -46,7 +48,7 @@ def main():
         if name == "validate":
             p.add_argument("--steps", type=int, default=5)
     args = parser.parse_args()
-    if not getattr(args, "render", False) and sys.platform.startswith("linux"):
+    if args.command != "preview" and not getattr(args, "render", False) and sys.platform.startswith("linux"):
         os.environ.setdefault("MUJOCO_GL", "egl")
     from .config import environment_config, training_config, SimulationConfig
     from .artifacts import write_json
@@ -69,7 +71,10 @@ def main():
             overrides = {name: getattr(args, name, None) for name in
                          ("num_agents", "randomize_agents", "randomize_object_position", "randomize_object_orientation")}
             config = environment_config(args.env_config, **overrides)
-            if args.command == "check":
+            if args.command == "preview":
+                from .evaluation import preview_arena
+                result = preview_arena(config, args.seed)
+            elif args.command == "check":
                 packages = {}
                 for package in ("torch", "mujoco", "mujoco-warp", "warp-lang"):
                     try:

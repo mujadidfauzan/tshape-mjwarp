@@ -1,4 +1,4 @@
-"""Planar MuJoCo mechanics for Easy and the single-doorway Medium arena."""
+"""Planar MuJoCo mechanics for Easy, Medium and Hard arenas."""
 
 from pathlib import Path
 import re
@@ -8,6 +8,7 @@ import numpy as np
 
 from .model import build_model_xml
 from .doorway import Doorway
+from .course import DoorwayCourse
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL_PATH = ROOT / "assets" / "mujoco" / "arena.xml"
@@ -72,13 +73,18 @@ class TShapePhysics:
         self.radii = m.geom_size[self.agent_geom_ids, 0].copy()
         self.walls = {m.geom(f"wall_{side}").id for side in ("left", "right", "bottom", "top")}
         self.obstacles = {i for i in range(m.ngeom) if m.geom(i).name.startswith("obstacle_")}
-        if self.obstacles and task != "medium":
+        if self.obstacles and task not in ("medium", "hard"):
             raise ValueError("The Easy baseline has no internal obstacles")
         self.lower = np.array([m.geom("wall_left").pos[0] + m.geom("wall_left").size[0],
                                m.geom("wall_bottom").pos[1] + m.geom("wall_bottom").size[1]])
         self.upper = np.array([m.geom("wall_right").pos[0] - m.geom("wall_right").size[0],
                                m.geom("wall_top").pos[1] - m.geom("wall_top").size[1]])
-        self.doorway = Doorway.from_physics(self) if task == "medium" else None
+        if task == "medium" and {m.geom(i).name for i in self.obstacles} != {"obstacle_lower", "obstacle_upper"}:
+            raise ValueError("Medium requires exactly obstacle_lower and obstacle_upper")
+        self.doorway = (DoorwayCourse.from_physics(self) if task == "hard" else
+                        Doorway.from_physics(self) if task == "medium" else None)
+        self.doorways = (self.doorway.doorways if task == "hard" else
+                         (self.doorway,) if self.doorway else ())
         self._previous_obstacle_pairs = set()
         self.reset()
 

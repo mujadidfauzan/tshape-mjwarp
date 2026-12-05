@@ -90,5 +90,22 @@ def evaluate(agent, config, simulation, episodes=20, seed=2000000, video_dir=Non
                        stable_rate=float(np.mean([r["stable"] for r in reports])),
                        mean_return=float(np.mean([r["episode_return"] for r in reports])),
                        mean_completion_time_s=float(np.mean(times)) if times else None)
-        return dict(backend=sim.backend, reports=reports, summary=summary,
+        return dict(task=config.task_id, backend=sim.backend,
+                    doorways=[dict(x_min=d.x_min, x_max=d.x_max, y_min=d.y_min, y_max=d.y_max)
+                              for d in env.oracle.doorways], reports=reports, summary=summary,
                     video=video.metadata() if video is not None else None)
+
+
+def preview_arena(config, seed=42):
+    """Display an initial layout on CPU without stepping physics or a policy."""
+    from .reference.envs.tshape_env import TShapeParallelEnv
+    env = TShapeParallelEnv(config.to_dict(), render_mode="human")
+    try:
+        env.reset(seed=seed)
+        env.render()
+        while env.viewer.is_running():
+            env.render()
+            time.sleep(.02)
+    finally:
+        env.close()
+    return dict(task=config.task_id, seed=seed)

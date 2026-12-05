@@ -107,7 +107,8 @@ def train(run_dir, env_config, simulation, learning, resume=None):
         software = {name: version(name) for name in ("torch", "mujoco")}
         if simulation.backend == "mjwarp":
             software.update({name: version(name) for name in ("mujoco-warp", "warp-lang")})
-        write_json(root/"manifest.json", dict(backend=simulation.backend, starting_steps=steps,
+        write_json(root/"manifest.json", dict(task=env_config.task_id,
+                   backend=simulation.backend, starting_steps=steps,
                    resume_source=str(resume) if resume else None, resume_behavior="new_episodes",
                    dimensions=env.dimensions, simulation=simulation.to_dict(), learning=learning.to_dict(),
                    environment=env_config.to_dict(), software=software))

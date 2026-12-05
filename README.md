@@ -2,7 +2,7 @@
 
 T-Shape MJWarp is a cooperative multi-agent reinforcement learning project for
 planar object transport. A team of force-controlled agents learns to push an
-asymmetric rigid object through a narrow doorway using Multi-Agent Proximal
+asymmetric rigid object through one or two narrow doorways using Multi-Agent Proximal
 Policy Optimization (MAPPO).
 
 The project combines parallel MuJoCo Warp (MJWarp) simulation with PyTorch policy
@@ -12,8 +12,9 @@ numerical validation, and throughput benchmarks.
 
 ## Task and arena
 
-The supported training task is `medium`: transport the entire object from the
-negative-X side of a partition to the positive-X side through one opening.
+The supported tasks are `medium` (one doorway) and `hard` (two sequential
+doorways). Both transport the entire object from negative X to positive X.
+The table below describes Medium; Hard settings and commands appear below.
 
 | Property | Current setting |
 | --- | --- |
@@ -53,7 +54,7 @@ flowchart TD
     Trainer --> Actor[Shared actor]
     Actor -->|Per-agent actions| Env[BatchedEnvironment]
     Env --> Physics
-    Physics --> Task[MediumTask: geometry, features, reward, termination]
+    Physics --> Task[Doorway task: geometry, features, reward, termination]
     Task --> Env
     Env -->|Transitions| Buffer[RolloutBuffer and GAE]
     Critic[Centralized team critic] -->|State values| Buffer
@@ -106,20 +107,21 @@ For `E` parallel environments and `N` agents:
 
 | Quantity | Shape |
 | --- | --- |
-| Actor observations | `[E, N, 23 + 4N]` |
-| Centralized team states | `[E, 22 + 4N]` |
+| Actor observations | Medium: `[E, N, 23 + 4N]`; Hard: `[E, N, 28 + 4N]` |
+| Centralized team states | Medium: `[E, 22 + 4N]`; Hard: `[E, 27 + 4N]` |
 | Actions | `[E, N, 2]` |
 | Rewards, values, termination flags | `[E]` |
 
-With four agents, each observation has 39 features and each team state has 38.
+With four agents, Medium has 39 actor features and 38 critic features.
+With eight agents, Hard has 60 actor features and 59 critic features.
 Observations include agent position/velocity, relative object and target
 positions, object orientation/velocity, other agents, wall clearances, object
 contact, remaining time, success status, and doorway features. Coordinates use
 world-aligned XY axes. These inputs include information about all other agents;
 they do not model limited-range local sensors.
 
-Changing the number of agents changes input dimensions, so a checkpoint is tied
-to its training agent count.
+Each doorway contributes five features in increasing X order. Changing the task
+or agent count changes input dimensions; a checkpoint is tied to both.
 
 ### Learning loop and rewards
 
@@ -140,7 +142,7 @@ progress toward the target, and a success bonus. Default weights are:
 ```
 
 A physics failure replaces these components with a `-20.0` penalty. Distance
-shaping uses a point-path heuristic through the doorway; full-object crossing
+shaping uses a shortest point-path heuristic through all doorways; full-object crossing
 is checked separately. Success and physics failure terminate an episode. Time
 limits truncate it: value bootstrapping uses the terminal state, while GAE does
 not propagate across the reset into a new episode.
@@ -150,12 +152,15 @@ not propagate across the reset into a new episode.
 ```text
 .
 ├── assets/
-│   └── arena.xml                 # Physical arena, object, agents, and actuators
+│   ├── arena.xml                 # Medium: one partition
+│   └── arena_hard.xml            # Hard: two partitions, same moving-body physics
 ├── configs/
 │   ├── environment.yaml          # Task, agent count, spawning, rewards, limits
-│   └── training.yaml             # Simulation and MAPPO settings
+│   ├── training.yaml             # Medium simulation and MAPPO settings
+│   ├── hard.yaml                 # Hard geometry, fixed spawning, 8 agents
+│   └── training_hard.yaml        # Hard training, evaluation and video cadence
 ├── tshape_mjwarp/
-│   ├── cli.py                    # check, validate, benchmark, train, evaluate
+│   ├── cli.py                    # check, preview, validate, benchmark, train, evaluate
 │   ├── config.py                 # Environment/simulation configuration loading
 │   ├── training_config.py        # Validated MAPPO settings
 │   ├── physics.py                # MJWarp and CPU physics backends
@@ -183,12 +188,14 @@ not propagate across the reset into a new episode.
 │           ├── model.py          # XML agent/actuator template expansion
 │           ├── config.py         # Environment configuration schema
 │           ├── doorway.py        # Doorway geometry and path distances
+│           ├── course.py         # Two-door course and CPU visibility-graph distance
 │           ├── observations.py   # CPU observations and team state
 │           ├── spawning.py       # CPU spawn utilities
 │           ├── rewards.py        # CPU reward calculation
 │           └── termination.py    # CPU goal checks
 ├── tests/
 │   ├── test_task.py              # Features, spawning, reset, success/failure
+│   ├── test_hard.py              # Two-door geometry, parity, spawn and checkpoint contracts
 │   ├── test_rollout.py           # GAE and policy update behavior
 │   ├── test_physics.py           # Non-finite substep rollback and path metrics
 │   ├── test_validation.py        # Validation inputs, stability, and termination
@@ -236,6 +243,17 @@ requested setup is not ready. Initial Warp compilation may take time; its kernel
 cache defaults to `.cache/warp/` when no cache directory is already configured.
 
 ## Preview the arena
+
+Preview Medium or Hard on a machine with a desktop/display:
+
+```bash
+MUJOCO_GL=glfw .venv/bin/python -m tshape_mjwarp.cli preview \
+  --env-config configs/hard.yaml --num-agents 8 --seed 42
+```
+
+The preview runs on CPU and does not require CUDA or a checkpoint. It displays
+the initial layout without stepping physics. Randomization flags also work with
+`preview`; use `configs/environment.yaml` for Medium.
 
 Open a static arena view without a trained policy or GPU. Run this on a machine
 with a desktop/display, and close the viewer to exit. Edit the configuration
@@ -303,7 +321,7 @@ actions or physics substeps.
 | Random object XY position | `--randomize-object-position` / `--no-randomize-object-position` | Disabled |
 | Random object yaw | `--randomize-object-orientation` / `--no-randomize-object-orientation` | Disabled |
 
-These randomization flags are available for `train`, `validate`, and `benchmark`.
+These randomization flags are available for `train`, `validate`, `benchmark`, and `preview`.
 CLI values override YAML settings. Enable all three randomizations with:
 
 ```bash
@@ -378,6 +396,116 @@ For a small CPU run, explicitly select the reference backend and fewer worlds:
   --total-steps 128 \
   --run-dir runs/cpu_smoke
 ```
+
+### Hard baseline: two sequential doorways
+
+`configs/hard.yaml` and `assets/arena_hard.xml` define two partitions centered
+at X = -0.415 and +0.415 m. Each is 0.03 m thick with a 0.50 m opening centered
+at Y = 0; the free space between faces is 0.80 m. The object starts at
+(-1.9, 0), with a reward reference at (1.9, 0). Object/agent dimensions, masses,
+actuator forces, timestep, frame skip, damping, friction and solver settings
+match Medium. The Hard episode limit is 1,000 decisions / 50 simulated seconds.
+
+Success requires **every object corner** to reach X >= 0.480 m, beyond the
+second partition plus the 0.05 m margin. Passing only the first partition gives
+no success bonus and does not terminate the episode. `doorways_crossed` counts
+the doors currently behind the full object; it can decrease after retreat.
+`doorway_clearances_m` contains one signed clearance per door, while
+`crossing_clearance_m` remains the clearance against the final door. These
+diagnostics appear in episode logs and evaluation reports. The evaluation also
+stores both doorway geometries and the `hard_v1` task identity.
+
+The baseline uses the same shared tanh/progress/success reward as Medium. The
+distance heuristic uses a visibility graph through both openings, with the CPU
+graph prepared at initialization and per-world distances computed as tensors
+on the selected device. This is a point-path heuristic, not a full-object motion
+planner. No milestone reward, stall termination or automatic curriculum is added.
+
+First check numerical agreement on the GPU PC:
+
+```bash
+.venv/bin/python -m tshape_mjwarp.cli validate \
+  --config configs/training_hard.yaml --env-config configs/hard.yaml \
+  --backend mjwarp --device cuda:0 --num-envs 2 --num-agents 8 \
+  --steps 5 --json runs/validate_hard.json
+```
+
+For a CPU correctness check, replace the backend/device with
+`--backend reference --device cpu`. A short rollout/PPO benchmark avoids the
+full-length evaluation of a training run:
+
+```bash
+.venv/bin/python -m tshape_mjwarp.cli benchmark \
+  --config configs/training_hard.yaml --env-config configs/hard.yaml \
+  --backend mjwarp --device cuda:0 --num-agents 8 \
+  --counts 32 --warmup 32 --steps 32 --with-updates \
+  --json runs/benchmark_hard_e32.json
+```
+
+Train from scratch with 8 agents, 32 worlds and all randomization disabled:
+
+```bash
+.venv/bin/python -m tshape_mjwarp.cli train \
+  --config configs/training_hard.yaml --env-config configs/hard.yaml \
+  --backend mjwarp --device cuda:0 --num-envs 32 --num-agents 8 \
+  --no-randomize-agents --no-randomize-object-position --no-randomize-object-orientation \
+  --total-steps 1000000 --run-dir runs/hard_n8_fixed_e32_s42
+```
+
+The Hard training configuration keeps the existing PPO settings and uses 32
+rollout steps: 1,024 team transitions per full update. It evaluates 20 episodes
+and checkpoints every 50,000 transitions, checked after a complete update, plus
+a final evaluation/checkpoint. Every fifth evaluation records one Full HD video.
+The final one-million-transition budget is an experiment, not a guarantee of
+learning success. The first CUDA run can compile additional kernels.
+
+For a separate randomized experiment, add the desired flags and a new directory:
+
+```bash
+.venv/bin/python -m tshape_mjwarp.cli train \
+  --config configs/training_hard.yaml --env-config configs/hard.yaml \
+  --backend mjwarp --device cuda:0 --num-envs 32 --num-agents 8 \
+  --randomize-agents --randomize-object-position --randomize-object-orientation \
+  --total-steps 1000000 --run-dir runs/hard_n8_random_e32_s42
+```
+
+For staged experiments, enable agent randomization first, then object yaw, then
+object XY in separate new runs. Changing a checkpoint's training distribution
+through resume is not supported. Medium checkpoints cannot initialize Hard
+directly: the input dimensions differ, and no weight-transfer feature is provided.
+
+Evaluate the trained Hard checkpoint with a different seed range and record the
+first episode:
+
+```bash
+MUJOCO_GL=egl .venv/bin/python -m tshape_mjwarp.cli evaluate \
+  runs/hard_n8_fixed_e32_s42/checkpoints/best.pt \
+  --backend mjwarp --device cuda:0 --num-envs 20 --episodes 100 --seed 2000000 \
+  --video-dir runs/hard_n8_fixed_e32_s42/videos/heldout \
+  --json runs/hard_n8_fixed_e32_s42/evaluation_heldout.json
+```
+
+Different seeds do not create different layouts when all randomization is
+disabled. To watch an interactive policy demo on a desktop:
+
+```bash
+MUJOCO_GL=glfw .venv/bin/python -m tshape_mjwarp.cli evaluate \
+  runs/hard_n8_fixed_e32_s42/checkpoints/best.pt \
+  --num-envs 1 --episodes 1 --render
+```
+
+Resume Hard in a new directory, retaining its saved task and geometry:
+
+```bash
+.venv/bin/python -m tshape_mjwarp.cli train \
+  --resume runs/hard_n8_fixed_e32_s42/checkpoints/latest.pt \
+  --total-steps 2000000 --run-dir runs/hard_n8_fixed_e32_s42_resume1
+```
+
+`--total-steps` is cumulative. Do not pass `--config`, `--env-config` or
+simulation/randomization overrides during resume. Legacy Medium checkpoints
+without the new task identity remain readable; incompatible task or input
+dimensions are rejected before a policy is loaded.
 
 ### ETA and periodic Full HD videos
 
@@ -606,7 +734,8 @@ checkpointing are excluded; complete training can therefore be slower than
 
 ## Current scope and limitations
 
-- The batched task supports one static, axis-aligned doorway crossed in +X.
+- The batched tasks support one (Medium) or two (Hard) static, axis-aligned
+  doorways crossed in +X; arbitrary obstacle layouts are not supported.
 - Object geometry must use body-aligned boxes with its center of mass at the
   body origin; arbitrary meshes and articulated objects are not supported.
 - Physics diagnostics check non-finite state, penetration, arena boundaries,

@@ -15,12 +15,13 @@ class Doorway:
     y_max: float
 
     @classmethod
-    def from_physics(cls, physics):
+    def from_physics(cls, physics, prefix="obstacle"):
         model = physics.model
-        names = {model.geom(i).name for i in physics.obstacles}
-        if names != {"obstacle_lower", "obstacle_upper"}:
-            raise ValueError("Medium requires exactly obstacle_lower and obstacle_upper")
-        lower, upper = (model.geom(name) for name in ("obstacle_lower", "obstacle_upper"))
+        names = {model.geom(i).name for i in physics.obstacles
+                 if model.geom(i).name.startswith(prefix + "_")}
+        if names != {f"{prefix}_lower", f"{prefix}_upper"}:
+            raise ValueError(f"doorway requires exactly {prefix}_lower and {prefix}_upper")
+        lower, upper = (model.geom(f"{prefix}_{side}") for side in ("lower", "upper"))
         for geom in (lower, upper):
             if (geom.type != mujoco.mjtGeom.mjGEOM_BOX or geom.bodyid != 0
                     or not np.allclose(geom.quat, [1, 0, 0, 0])

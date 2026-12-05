@@ -1,4 +1,4 @@
-"""Dense batched Medium API. Terminal features are read before explicit reset."""
+"""Dense batched doorway tasks. Terminal features precede explicit reset."""
 import torch
 
 from .physics import oracle, ReferencePhysics, WarpPhysics
@@ -65,6 +65,7 @@ class BatchedEnvironment:
         self.steps += 1
         failed = report["failed"]
         _, _, _, _, _, corners = self.task.geometry(self.physics.qpos, self.physics.qvel)
+        clearances = self.task.crossing_clearances(corners)
         success = (corners[..., 0].amin(1) >= self.task.door.x_max+self.config.crossing_margin-1e-7) & ~failed
         term = failed | success
         trunc = (self.steps >= self.config.max_steps) & ~term
@@ -84,6 +85,8 @@ class BatchedEnvironment:
                     episode_return=self.returns.clone(), episode_steps=self.steps.clone(),
                     completion_time_s=torch.where(success, self.steps*self.oracle.control_dt, torch.nan),
                     crossing_clearance_m=clearance, distance_to_goal=distance,
+                    doorway_clearances_m=clearances,
+                    doorways_crossed=(clearances >= -1e-7).sum(-1),
                     obstacle_collision_events=self.obstacle_events.clone(),
                     object_path_length_m=self.path_length.clone(), max_penetration_m=self.max_penetration.clone(),
                     reward_components=parts)

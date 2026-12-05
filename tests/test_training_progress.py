@@ -96,6 +96,7 @@ class TrainingProgressTests(unittest.TestCase):
             root = Path(directory)
             train(root/"run", self.env, self.sim, self.cfg)
             payload = checkpoint.read(root/"run/checkpoints/latest.pt")
+            payload.pop("task")
             payload.pop("evaluations")
             payload["learning"].pop("video_interval_evaluations")
             torch.save(payload, root/"legacy.pt")

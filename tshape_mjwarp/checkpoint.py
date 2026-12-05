@@ -9,6 +9,7 @@ import torch
 from .config import environment_config, SimulationConfig
 from .mappo import MAPPO
 from .training_config import load_mappo_config
+from .reference.envs.observations import feature_sizes
 
 FORMAT = "tshape-mjwarp-mappo-v1"
 
@@ -17,7 +18,8 @@ def save(path, agent, environment, simulation, steps, updates, best_score, gener
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     xml = environment.oracle.model_xml
-    payload = dict(format=FORMAT, dimensions=agent.dimensions, learning=agent.config.to_dict(),
+    payload = dict(format=FORMAT, task=environment.config.task_id,
+                   dimensions=agent.dimensions, learning=agent.config.to_dict(),
                    simulation=simulation.to_dict(), environment=environment.config.to_dict(),
                    model_xml=xml, model_sha256=hashlib.sha256(xml.encode()).hexdigest(),
                    model=agent.state_dict(), actor_optimizer=agent.actor_optimizer.state_dict(),
@@ -37,6 +39,15 @@ def read(path):
         raise ValueError("not a standalone tshape-mjwarp checkpoint; baseline files are not imported implicitly")
     if hashlib.sha256(payload["model_xml"].encode()).hexdigest() != payload["model_sha256"]:
         raise ValueError("checkpoint XML hash mismatch")
+    cfg = environment_config(payload["environment"])
+    task = payload.get("task", "medium_v1")  # Legacy checkpoints predate Hard support.
+    if task != cfg.task_id:
+        raise ValueError("checkpoint task does not match its environment")
+    observation_size, state_size = feature_sizes(cfg.num_agents, doorway=2 if cfg.task == "hard" else 1)
+    expected = dict(observation_size=observation_size, state_size=state_size,
+                    action_size=2, num_agents=cfg.num_agents)
+    if payload["dimensions"] != expected:
+        raise ValueError("checkpoint dimensions do not match its task and agent count")
     return payload
 
 

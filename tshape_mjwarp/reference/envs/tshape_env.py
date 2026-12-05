@@ -1,4 +1,4 @@
-"""Parallel cooperative transport: Easy containment or Medium doorway crossing."""
+"""CPU cooperative transport: Easy containment or Medium/Hard doorway crossing."""
 
 from contextlib import nullcontext
 from copy import deepcopy
@@ -27,7 +27,7 @@ class TShapeParallelEnv(ParallelEnv):
         self.doorway = self.physics.doorway
         if self.doorway and (cfg.goal_center[0] <= self.doorway.x_max + cfg.crossing_margin
                              or not self.doorway.y_min <= cfg.goal_center[1] <= self.doorway.y_max):
-            raise ValueError("Medium goal reference must lie beyond and align with the doorway")
+            raise ValueError("goal reference must lie beyond and align with the final doorway")
         self.np_random = np.random.default_rng(0)
         self.goal_center = np.asarray(cfg.goal_center)
         self.goal_half_size = np.asarray(cfg.goal_half_size)
@@ -41,7 +41,7 @@ class TShapeParallelEnv(ParallelEnv):
         self.viewer = None
         self.metadata = {**type(self).metadata, "name": f"tshape_{cfg.task_id}",
                          "render_fps": round(1/self.physics.control_dt)}
-        observation_size, state_size = feature_sizes(cfg.num_agents, doorway=self.doorway is not None)
+        observation_size, state_size = feature_sizes(cfg.num_agents, doorway=len(self.physics.doorways))
         self.policy_dimensions = dict(observation_size=observation_size, state_size=state_size,
                                       action_size=2, num_agents=cfg.num_agents)
         self.state_space = spaces.Box(-np.inf, np.inf, (state_size,), np.float32)
@@ -114,7 +114,7 @@ class TShapeParallelEnv(ParallelEnv):
         if np.any(corners < physics.lower - 1e-9) or np.any(corners > physics.upper + 1e-9):
             raise ValueError("initial object must fit inside the arena")
         if self.doorway and np.max(corners[:, 0]) >= self.doorway.x_min:
-            raise ValueError("Medium object must start entirely on the entrance side")
+            raise ValueError("object must start entirely before the first doorway")
         if self.object_inside_goal():
             raise ValueError("the initial object must start outside the target")
 
@@ -189,6 +189,8 @@ class TShapeParallelEnv(ParallelEnv):
                 self._initial_state["doorway"] = dict(x_min=self.doorway.x_min, x_max=self.doorway.x_max,
                                                      y_min=self.doorway.y_min, y_max=self.doorway.y_max,
                                                      crossing_margin=self.config.crossing_margin)
+                self._initial_state["doorways"] = [dict(x_min=d.x_min, x_max=d.x_max,
+                    y_min=d.y_min, y_max=d.y_max) for d in self.physics.doorways]
             obs = self._observations()
             self._last_observations = {n: a.copy() for n, a in obs.items()}
             self._last_state = self.state()
@@ -213,6 +215,10 @@ class TShapeParallelEnv(ParallelEnv):
         if self.doorway:
             info["crossing_clearance_m"] = (self.doorway.clearance(self.physics.object_corners(),
                                                                   self.config.crossing_margin) if finite else None)
+            clearances = ([d.clearance(self.physics.object_corners(), self.config.crossing_margin)
+                           for d in self.physics.doorways] if finite else None)
+            info["doorway_clearances_m"] = clearances
+            info["doorways_crossed"] = sum(v >= -1e-9 for v in clearances) if finite else None
         return info
 
     def step(self, actions):
@@ -242,7 +248,7 @@ class TShapeParallelEnv(ParallelEnv):
             if first_success:
                 self._completion_time_s = float(self.physics.data.time)
             success = not self._failed and self._completion_time_s is not None
-            # Easy continues after success; Medium finishes on full-object crossing.
+            # Doorway tasks finish only when the full object crosses the final door.
             terminated = self._failed or (self.doorway is not None and success)
             truncated = self.steps >= self.max_steps and not terminated
             distance = self._distance() if self._finite() else previous
